@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>日常记账</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #f5f6f8; color: #222; max-width: 480px; margin: 0 auto;
+    padding: 16px; padding-bottom: 80px;
+  }
+  h1 { font-size: 20px; text-align: center; margin-bottom: 16px; }
+  .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px;
+          box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+  .card h2 { font-size: 15px; color: #666; margin-bottom: 10px; font-weight: 600; }
+  input, select, button { font-size: 16px; font-family: inherit; }
+  .row { display: flex; gap: 8px; margin-bottom: 10px; }
+  .row input[type="text"], .row input[type="number"] {
+    flex: 1; padding: 12px; border: 1px solid #ddd; border-radius: 8px; outline: none;
+  }
+  .row input:focus { border-color: #4a90d9; }
+  .seg { display: flex; gap: 8px; margin-bottom: 10px; }
+  .seg button {
+    flex: 1; padding: 12px; border: 1px solid #ddd; background: #fff;
+    border-radius: 8px; cursor: pointer; color: #666;
+  }
+  .seg button.active { background: #4a90d9; color: #fff; border-color: #4a90d9; }
+  .btn-primary {
+    width: 100%; padding: 14px; background: #4a90d9; color: #fff;
+    border: none; border-radius: 8px; font-size: 16px; cursor: pointer;
+  }
+  .btn-primary:active { background: #3a7bc0; }
+  .stat { display: flex; justify-content: space-between; margin-bottom: 8px; }
+  .stat span:first-child { color: #888; }
+  .stat .income { color: #2e9e5b; font-weight: 600; }
+  .stat .expense { color: #e05252; font-weight: 600; }
+  .stat .balance { font-weight: 700; font-size: 18px; }
+  .cat-item { display: flex; align-items: center; margin-bottom: 8px; font-size: 14px; }
+  .cat-name { width: 48px; color: #555; }
+  .cat-bar-wrap { flex: 1; background: #eee; border-radius: 4px; height: 10px; margin: 0 8px; overflow: hidden; }
+  .cat-bar { height: 100%; background: #4a90d9; border-radius: 4px; }
+  .cat-val { width: 72px; text-align: right; color: #666; }
+  .record { display: flex; justify-content: space-between; padding: 10px 0;
+            border-bottom: 1px solid #f0f0f0; font-size: 14px; }
+  .record:last-child { border-bottom: none; }
+  .record .left { flex: 1; min-width: 0; }
+  .record .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .record .meta { color: #999; font-size: 12px; margin-top: 2px; }
+  .record .amt { font-weight: 600; margin-left: 10px; white-space: nowrap; }
+  .amt.expense { color: #e05252; }
+  .amt.income { color: #2e9e5b; }
+  .del { color: #ccc; margin-left: 8px; cursor: pointer; font-size: 16px; }
+  .del:active { color: #e05252; }
+  .empty { text-align: center; color: #aaa; padding: 20px 0; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<h1>💰 日常记账</h1>
+
+<!-- 记一笔 -->
+<div class="card">
+  <div class="seg">
+    <button id="segExpense" class="active" onclick="setType('支出')">支出</button>
+    <button id="segIncome" onclick="setType('收入')">收入</button>
+  </div>
+  <div class="row">
+    <input type="number" id="amount" placeholder="金额" inputmode="decimal" step="0.01">
+  </div>
+  <div class="row">
+    <input type="text" id="note" placeholder="备注，如：午饭 外卖 25（可自动分类）">
+  </div>
+  <button class="btn-primary" onclick="addRecord()">记一笔</button>
+</div>
+
+<!-- 本月统计 -->
+<div class="card">
+  <h2 id="monthTitle">本月统计</h2>
+  <div class="stat"><span>收入</span><span class="income" id="mIncome">0.00</span></div>
+  <div class="stat"><span>支出</span><span class="expense" id="mExpense">0.00</span></div>
+  <div class="stat"><span>结余</span><span class="balance" id="mBalance">0.00</span></div>
+</div>
+
+<!-- 分类统计 -->
+<div class="card">
+  <h2>本月支出分类</h2>
+  <div id="catList"><div class="empty">暂无支出</div></div>
+</div>
+
+<!-- 最近记录 -->
+<div class="card">
+  <h2>最近记录</h2>
+  <div id="recordList"><div class="empty">还没有记录</div></div>
+</div>
+
+<script>
+const STORE_KEY = 'daily_bookkeeping_records';
+let currentType = '支出';
+
+const RULES = {
+  '餐饮': ['饭','餐','外卖','奶茶','咖啡','食堂','烧烤','火锅','早餐','午餐','晚餐','面','粉','粥'],
+  '交通': ['地铁','公交','打车','滴滴','高铁','火车','加油','停车','出租','共享单车'],
+  '购物': ['淘宝','天猫','京东','拼多多','超市','商场','衣服','鞋','日用品','数码'],
+  '居住': ['房租','水费','电费','燃气','物业','宽带','话费','移动','联通','电信'],
+  '娱乐': ['电影','游戏','会员','视频','KTV','旅游','酒店','门票'],
+  '医疗': ['药','医院','挂号','体检','诊所'],
+  '收入': ['工资','奖金','红包','退款','报销','转入','收款']
+};
+
+function autoCategory(note, type) {
+  if (type === '收入') return '收入';
+  for (const cat in RULES) {
+    if (cat === '收入') continue;
+    if (RULES[cat].some(k => note.includes(k))) return cat;
+  }
+  return '其他';
+}
+
+function load() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; }
+  catch { return []; }
+}
+function save(list) { localStorage.setItem(STORE_KEY, JSON.stringify(list)); }
+
+function setType(t) {
+  currentType = t;
+  document.getElementById('segExpense').classList.toggle('active', t === '支出');
+  document.getElementById('segIncome').classList.toggle('active', t === '收入');
+}
+
+function addRecord() {
+  const amountEl = document.getElementById('amount');
+  const noteEl = document.getElementById('note');
+  const amount = parseFloat(amountEl.value);
+  if (!amount || amount <= 0) { alert('请输入正确金额'); return; }
+  const note = noteEl.value.trim() || '无备注';
+  const list = load();
+  list.push({
+    id: Date.now(),
+    date: new Date().toISOString(),
+    type: currentType,
+    amount: Math.round(amount * 100) / 100,
+    note,
+    category: autoCategory(note, currentType)
+  });
+  save(list);
+  amountEl.value = ''; noteEl.value = '';
+  amountEl.focus();
+  render();
+}
+
+function delRecord(id) {
+  if (!confirm('删除这笔记录？')) return;
+  save(load().filter(r => r.id !== id));
+  render();
+}
+
+function fmt(n) { return n.toFixed(2); }
+
+function render() {
+  const list = load();
+  const now = new Date();
+  const ym = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  document.getElementById('monthTitle').textContent =
+    now.getFullYear() + '年' + (now.getMonth() + 1) + '月统计';
+
+  const monthList = list.filter(r => r.date.slice(0, 7) === ym);
+  let income = 0, expense = 0;
+  const byCat = {};
+  monthList.forEach(r => {
+    if (r.type === '收入') income += r.amount;
+    else { expense += r.amount; byCat[r.category] = (byCat[r.category] || 0) + r.amount; }
+  });
+  document.getElementById('mIncome').textContent = fmt(income);
+  document.getElementById('mExpense').textContent = fmt(expense);
+  document.getElementById('mBalance').textContent = fmt(income - expense);
+
+  // 分类条
+  const catList = document.getElementById('catList');
+  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+  if (!cats.length) {
+    catList.innerHTML = '<div class="empty">暂无支出</div>';
+  } else {
+    const max = cats[0][1];
+    catList.innerHTML = cats.map(([c, v]) => `
+      <div class="cat-item">
+        <span class="cat-name">${c}</span>
+        <div class="cat-bar-wrap"><div class="cat-bar" style="width:${v / max * 100}%"></div></div>
+        <span class="cat-val">${fmt(v)}</span>
+      </div>`).join('');
+  }
+
+  // 最近记录
+  const recordList = document.getElementById('recordList');
+  const recent = list.slice(-15).reverse();
+  if (!recent.length) {
+    recordList.innerHTML = '<div class="empty">还没有记录</div>';
+  } else {
+    recordList.innerHTML = recent.map(r => {
+      const d = new Date(r.date);
+      const time = (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+                   String(d.getHours()).padStart(2, '0') + ':' +
+                   String(d.getMinutes()).padStart(2, '0');
+      return `<div class="record">
+        <div class="left">
+          <div class="note">${escapeHtml(r.note)}</div>
+          <div class="meta">${r.category} · ${time}</div>
+        </div>
+        <span class="amt ${r.type === '收入' ? 'income' : 'expense'}">
+          ${r.type === '收入' ? '+' : '-'}${fmt(r.amount)}
+        </span>
+        <span class="del" onclick="delRecord(${r.id})">×</span>
+      </div>`;
+    }).join('');
+  }
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+document.getElementById('amount').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('note').focus();
+});
+document.getElementById('note').addEventListener('keydown', e => {
+  if (e.key === 'Enter') addRecord();
+});
+
+render();
+</script>
+</body>
+</html>
